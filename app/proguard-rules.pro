@@ -1,0 +1,5 @@
+-keep class com.mas.tikdown.** { *; }
+-keep class com.android.billingclient.** { *; }
+-keep class com.google.android.gms.ads.** { *; }
+-dontwarn com.google.android.gms.**
+-keep class androidx.room.** { *; }

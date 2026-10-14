@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">TikDown</string>
+    <string name="paste_hint">Paste link TikTok di sini…</string>
+    <string name="download">Download</string>
+    <string name="download_mp3">Download MP3</string>
+    <string name="history">Riwayat</string>
+    <string name="home">Beranda</string>
+    <string name="premium">Premium</string>
+    <string name="disclaimer">Tidak berafiliasi dengan TikTok. Pengguna bertanggung jawab atas hak cipta konten yang diunduh.</string>
+    <string name="auto_pasted">Link terdeteksi dari clipboard</string>
+    <string name="processing">Memproses link…</string>
+    <string name="fetch_failed">Gagal memproses link. Cek URL atau coba lagi.</string>
+    <string name="quota_free">Sisa gratis hari ini: %1$d/3</string>
+    <string name="quota_exhausted">Limit gratis habis (3/hari). Upgrade Premium atau tunggu besok.</string>
+    <string name="hd_locked">HD/4K khusus Premium — tonton iklan untuk 1x HD gratis</string>
+    <string name="watch_ad_for_hd">Nonton Iklan → HD</string>
+    <string name="buy_lifetime">Lifetime Rp60.000 — sekali bayar</string>
+    <string name="buy_monthly">Bulanan Rp5.000</string>
+</resources>

@@ -1,0 +1,271 @@
+package com.mas.tikdown
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import androidx.compose.ui.viewinterop.AndroidView
+import com.mas.tikdown.ads.AdIds
+import com.mas.tikdown.ads.AdManager
+import com.mas.tikdown.ads.AdsConfig
+import com.mas.tikdown.ui.MainViewModel
+import com.mas.tikdown.util.getTikTokLinkFromClipboard
+import com.mas.tikdown.util.isValidTikTokUrl
+
+class MainActivity : ComponentActivity() {
+    lateinit var adManager: AdManager
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        adManager = AdManager(this)
+        adManager.preloadInterstitial()
+        adManager.preloadAppOpen()
+        adManager.preloadRewarded()
+        setContent { TikDownAppContent(adManager) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TikDownAppContent(adManager: AdManager) {
+    val ctx = LocalContext.current
+    val act = ctx as? MainActivity
+    val vm: MainViewModel = viewModel()
+    LaunchedEffect(Unit) { vm.attach(ctx); vm.observeHistory() }
+    LaunchedEffect(Unit) {
+        val link = ctx.getTikTokLinkFromClipboard()
+        if (link != null) vm.setInput(link)
+    }
+    val state by vm.state.collectAsState()
+    val history by vm.history.collectAsState()
+    var tab by remember { mutableStateOf(0) } // 0 Beranda, 1 Riwayat, 2 Premium
+    // refresh premium after billing callback delay
+    LaunchedEffect(tab) { vm.refreshEntitlement() }
+
+    val isPremium = state.isPremium
+
+    MaterialTheme(colorScheme = lightColorScheme()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("TikDown — No Watermark") },
+                    actions = {
+                        if (isPremium) AssistChip(onClick = { tab = 2 }, label = { Text("★ Premium") })
+                        else AssistChip(onClick = { tab = 2 }, label = { Text("Go Premium") })
+                    }
+                )
+            },
+            bottomBar = {
+                Column {
+                    if (!isPremium) BannerAd(onHouseClick = { tab = 2 })
+                    NavigationBar {
+                        NavigationBarItem(selected = tab==0, onClick = { tab=0 }, label = { Text("Beranda") }, icon = { Text("⬇") })
+                        NavigationBarItem(selected = tab==1, onClick = { tab=1 }, label = { Text("Riwayat") }, icon = { Text("≡") })
+                        NavigationBarItem(selected = tab==2, onClick = { tab=2 }, label = { Text("Premium") }, icon = { Text("★") })
+                    }
+                }
+            }
+        ) { pad ->
+            Column(Modifier.padding(pad).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(ctx.getString(com.mas.tikdown.R.string.disclaimer), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+
+                when (tab) {
+                    0 -> {
+                        // quota banner
+                        Card(colors = CardDefaults.cardColors(containerColor = if(isPremium) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Sisa gratis hari ini: ${state.quotaLeft}/3 (SD 576p)", style = MaterialTheme.typography.labelMedium)
+                                if (!isPremium && state.hdTokens > 0) Text("HD tokens: ${state.hdTokens}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        OutlinedTextField(value = state.inputUrl, onValueChange = { vm.setInput(it) },
+                            label = { Text(ctx.getString(com.mas.tikdown.R.string.paste_hint)) },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        if (state.inputUrl.isNotBlank() && !isValidTikTokUrl(state.inputUrl)) {
+                            Text("URL tidak terlihat seperti link TikTok", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Button(onClick = { vm.fetchInfo() }, enabled = !state.loading && state.inputUrl.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                            Text(if (state.loading) ctx.getString(com.mas.tikdown.R.string.processing) else "Proses Link")
+                        }
+                        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+                        state.info?.let { info ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    info.thumbnail?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxWidth().height(180.dp)) }
+                                    Text(info.title ?: "Video TikTok", style = MaterialTheme.typography.titleMedium)
+                                    info.author?.let { Text("@$it", style = MaterialTheme.typography.labelMedium) }
+
+                                    val canDl = vm.quotaMgr()?.canDownload(isPremium) == true
+                                    if (!canDl && !isPremium) {
+                                        Text(ctx.getString(com.mas.tikdown.R.string.quota_exhausted), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        Button(onClick = { tab = 2 }, modifier = Modifier.fillMaxWidth()) { Text("Upgrade Premium") }
+                                    }
+
+                                    // SD 576p — always allowed if quota ok
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Button(
+                                            onClick = {
+                                                if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = false) {} }
+                                                else vm.download(false, preferHd = false) {}
+                                            },
+                                            enabled = canDl || isPremium
+                                        ) { Text("SD 576p") }
+
+                                        // HD/4K — premium or rewarded token
+                                        val hdEnabled = isPremium || vm.canUseHd()
+                                        Button(
+                                            onClick = {
+                                                if (isPremium || vm.canUseHd()) {
+                                                    if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = true) {} }
+                                                    else vm.download(false, preferHd = true) {}
+                                                }
+                                            },
+                                            enabled = (canDl || isPremium) && hdEnabled
+                                        ) { Text("HD/4K") }
+
+                                        // Watch ad for HD if locked
+                                        if (!isPremium && !vm.canUseHd()) {
+                                            OutlinedButton(onClick = {
+                                                if (act != null) {
+                                                    if (adManager.isRewardedReady()) {
+                                                        adManager.showRewarded(act, onReward = {
+                                                            vm.grantHdToken()
+                                                            // auto-download HD after reward if still has quota
+                                                            vm.download(false, preferHd = true) {}
+                                                        })
+                                                    } else {
+                                                        vm.grantHdToken() // fallback bila test ad belum ready
+                                                        vm.download(false, preferHd = true) {}
+                                                    }
+                                                }
+                                            }) { Text(ctx.getString(com.mas.tikdown.R.string.watch_ad_for_hd)) }
+                                        }
+                                    }
+                                    if (!isPremium && !vm.canUseHd()) {
+                                        Text(ctx.getString(com.mas.tikdown.R.string.hd_locked), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                    }
+
+                                    OutlinedButton(onClick = {
+                                        if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(true, preferHd = false) {} }
+                                        else vm.download(true, preferHd = false) {}
+                                    }) { Text(ctx.getString(com.mas.tikdown.R.string.download_mp3)) }
+                                }
+                            }
+                        }
+                        state.lastFile?.let { f ->
+                            AssistChip(onClick = {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".provider", f)
+                                val share = Intent(Intent.ACTION_SEND).apply { type = if(f.extension=="mp3") "audio/*" else "video/*"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                ctx.startActivity(Intent.createChooser(share, "Bagikan"))
+                            }, label = { Text("Bagikan ${f.name}") })
+                        }
+                    }
+                    1 -> {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(history) { idx, item ->
+                                Card(Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        item.thumbnail?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.title ?: item.filePath.substringAfterLast("/"), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                            Text(item.type + " • " + java.text.SimpleDateFormat("dd MMM yyyy").format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                if (!isPremium && (idx+1) % 4 == 0) {
+                                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Text("Native Ad — ${AdIds.NATIVE}", Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            if (history.isEmpty()) { item { Text("Belum ada unduhan", style = MaterialTheme.typography.bodySmall) } }
+                        }
+                        if (!isPremium) BannerAd(onHouseClick = { tab = 2 })
+                    }
+                    2 -> {
+                        // Premium screen
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(if(isPremium) "★ Kamu Premium" else "Upgrade ke Premium", style = MaterialTheme.typography.titleLarge)
+                                Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: 3 video/hari, max 576p + iklan. Premium: unlimited, 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
+                                if (isPremium) {
+                                    val pm = vm.premiumMgr()
+                                    val s = pm?.state?.value
+                                    Text("Status: ${if(s?.isLifetime == true) "Lifetime" else if(s?.subActive == true) "Langganan aktif" else "Premium"}", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        if (!isPremium) {
+                            Button(onClick = { if (act != null) vm.premiumMgr()?.buyLifetime(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_lifetime)) }
+                            OutlinedButton(onClick = { if (act != null) vm.premiumMgr()?.buyMonthly(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_monthly)) }
+                            Text("1x beli = selamanya. Langganan = auto-renew/batal kapan saja. Butuh Play Console > Products: ${com.mas.tikdown.billing.PremiumIds.LIFETIME} & ${com.mas.tikdown.billing.PremiumIds.MONTHLY}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        } else {
+                            OutlinedButton(onClick = { vm.refreshEntitlement() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }
+                            TextButton(onClick = { vm.premiumMgr()?.debugReset(); vm.refreshEntitlement() }) { Text("Debug: reset premium") }
+                        }
+                        // Rewarded teaser
+                        if (!isPremium) {
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Mau HD gratis tanpa bayar?", style = MaterialTheme.typography.titleSmall)
+                                    Text("Tonton 1 iklan 15-30 detik → dapat 1 token HD/4K.", style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = {
+                                        if (act != null) adManager.showRewarded(act, onReward = { vm.grantHdToken() }, onFail = { vm.grantHdToken() })
+                                        else vm.grantHdToken()
+                                    }, modifier = Modifier.fillMaxWidth()) { Text("Nonton Iklan → +1 HD token (${state.hdTokens})") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Banner: AdMob -> kalau no-fill/gagal load, ganti House Ads (promo Premium sendiri)
+@Composable
+fun BannerAd(onHouseClick: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    if (failed) {
+        // House Ads — iklan sendiri, selalu punya isi walau AdMob kosong
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+             modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(AdsConfig.House.TITLE, style = MaterialTheme.typography.labelLarge)
+                    Text(AdsConfig.House.BODY, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                }
+                TextButton(onClick = onHouseClick) { Text(AdsConfig.House.CTA) }
+            }
+        }
+    } else {
+        AndroidView(factory = { context ->
+            AdView(context).apply {
+                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(ctx, 360))
+                adUnitId = AdIds.BANNER
+                adListener = object : com.google.android.gms.ads.AdListener() {
+                    override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) { failed = true }
+                }
+                loadAd(AdRequest.Builder().build())
+            }
+        }, modifier = Modifier.fillMaxWidth().height(50.dp))
+    }
+}

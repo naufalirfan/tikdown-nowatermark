@@ -1,0 +1,129 @@
+package com.mas.tikdown.billing
+
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import com.android.billingclient.api.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+// Product IDs — buat di Google Play Console > Monetize > Products
+// Lifetime: managed product, Sub: subscription
+object PremiumIds {
+    const val LIFETIME = "tikdown_premium_lifetime" // 60.000 sekali bayar
+    const val MONTHLY = "tikdown_premium_monthly"   // 5.000/bulan
+}
+
+data class PremiumState(
+    val isPremium: Boolean = false,
+    val isLifetime: Boolean = false,
+    val subActive: Boolean = false,
+    val expiryMs: Long = 0L
+)
+
+class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, BillingClientStateListener {
+    private val prefs: SharedPreferences = ctx.getSharedPreferences("tikdown_prefs", Context.MODE_PRIVATE)
+    private var billing: BillingClient = BillingClient.newBuilder(ctx)
+        .setListener(this).enablePendingPurchases().build()
+
+    private val _state = MutableStateFlow(loadCached())
+    val state: StateFlow<PremiumState> = _state
+
+    // ponytail: Play Billing real; sebelum produk dibuat di Console, billing tetap jalan (query kosong) — app tidak crash, isPremium pakai cache prefs.
+    fun start() { if (!billing.isReady) billing.startConnection(this) }
+
+    private fun loadCached(): PremiumState {
+        val lifetime = prefs.getBoolean("premium_lifetime", false)
+        val expiry = prefs.getLong("premium_sub_expiry", 0L)
+        val subActive = expiry > System.currentTimeMillis()
+        return PremiumState(isPremium = lifetime || subActive, isLifetime = lifetime, subActive = subActive, expiryMs = expiry)
+    }
+    private fun saveLifetime() { prefs.edit().putBoolean("premium_lifetime", true).apply(); _state.value = loadCached() }
+    private fun saveSub(expiry: Long) { prefs.edit().putLong("premium_sub_expiry", expiry).apply(); _state.value = loadCached() }
+
+    fun isPremium(): Boolean = _state.value.isPremium
+
+    // === Billing connection ===
+    override fun onBillingSetupFinished(r: BillingResult) {
+        if (r.responseCode == BillingClient.BillingResponseCode.OK) {
+            queryPurchases()
+            queryProductDetails()
+        }
+    }
+    override fun onBillingServiceDisconnected() {}
+
+    private var detailsLifetime: ProductDetails? = null
+    private var detailsMonthly: ProductDetails? = null
+
+    private fun queryProductDetails() {
+        val params = QueryProductDetailsParams.newBuilder()
+            .setProductList(listOf(
+                QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.LIFETIME).setProductType(BillingClient.ProductType.INAPP).build(),
+                QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.MONTHLY).setProductType(BillingClient.ProductType.SUBS).build()
+            )).build()
+        billing.queryProductDetailsAsync(params) { res, list ->
+            if (res.responseCode == BillingClient.BillingResponseCode.OK) {
+                detailsLifetime = list.find { it.productId == PremiumIds.LIFETIME }
+                detailsMonthly = list.find { it.productId == PremiumIds.MONTHLY }
+            }
+        }
+    }
+
+    fun queryPurchases() {
+        // INAPP
+        billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { _, list ->
+            if (list.any { it.products.contains(PremiumIds.LIFETIME) && it.purchaseState == Purchase.PurchaseState.PURCHASED }) {
+                saveLifetime()
+                list.filter { it.products.contains(PremiumIds.LIFETIME) }.forEach { ack(it) }
+            }
+        }
+        // SUBS
+        billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()) { _, list ->
+            val sub = list.find { it.products.contains(PremiumIds.MONTHLY) && it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            if (sub != null) {
+                // ponytail: expiry simpel +30 hari dari purchaseTime; production pakai Real-time Developer Notifications / server verify
+                val expiry = sub.purchaseTime + 30L*24*3600*1000
+                if (expiry > System.currentTimeMillis()) saveSub(expiry)
+                ack(sub)
+            }
+        }
+    }
+
+    private fun ack(p: Purchase) {
+        if (!p.isAcknowledged) {
+            billing.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) {}
+        }
+    }
+
+    override fun onPurchasesUpdated(r: BillingResult, list: MutableList<Purchase>?) {
+        if (r.responseCode == BillingClient.BillingResponseCode.OK && list != null) {
+            list.forEach { p ->
+                when {
+                    p.products.contains(PremiumIds.LIFETIME) -> { saveLifetime(); ack(p) }
+                    p.products.contains(PremiumIds.MONTHLY) -> { saveSub(p.purchaseTime + 30L*24*3600*1000); ack(p) }
+                }
+            }
+        }
+    }
+
+    fun buyLifetime(activity: Activity) {
+        val d = detailsLifetime ?: run { fakeGrantLifetimeForDebug(); return } // ponytail: fallback debug bila produk belum dibuat di Console
+        val params = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build())).build()
+        billing.launchBillingFlow(activity, params)
+    }
+    fun buyMonthly(activity: Activity) {
+        val d = detailsMonthly ?: run { fakeGrantSubForDebug(); return }
+        val offer = d.subscriptionOfferDetails?.firstOrNull() ?: return
+        val params = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).setOfferToken(offer.offerToken).build())).build()
+        billing.launchBillingFlow(activity, params)
+    }
+
+    // Debug helper saat produk belum ada di Play Console — hapus sebelum release!
+    private fun fakeGrantLifetimeForDebug() { saveLifetime() }
+    private fun fakeGrantSubForDebug() { saveSub(System.currentTimeMillis()+30L*24*3600*1000) }
+
+    // Untuk testing: reset
+    fun debugReset() { prefs.edit().remove("premium_lifetime").remove("premium_sub_expiry").apply(); _state.value = loadCached() }
+}

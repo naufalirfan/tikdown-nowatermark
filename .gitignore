@@ -1,0 +1,10 @@
+keystore.properties
+*.jks
+*.keystore
+.gradle/
+build/
+app/build/
+local.properties
+*.tar.gz
+*.tar
+*.gz
