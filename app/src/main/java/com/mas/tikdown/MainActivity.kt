@@ -33,9 +33,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         adManager = AdManager(this)
-        adManager.preloadInterstitial()
-        adManager.preloadAppOpen()
-        adManager.preloadRewarded()
+        // GMS Ads bisa throw di device tanpa Play Services / di Robolectric.
+        // Startup tidak boleh crash hanya karena iklan gagal preload.
+        try {
+            adManager.preloadInterstitial()
+            adManager.preloadAppOpen()
+            adManager.preloadRewarded()
+        } catch (t: Throwable) {
+            android.util.Log.w("TikDown", "Ad preload gagal (tanpa GMS?): ${t.message}")
+        }
         setContent { TikDownAppContent(adManager) }
     }
 }
