@@ -218,7 +218,7 @@ fun TikDownAppContent(adManager: AdManager) {
                                 Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: 3 video/hari, max 576p + iklan. Premium: unlimited, 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
                                 if (isPremium) {
                                     val pm = vm.premiumMgr()
-                                    val s = pm?.state?.value
+                                    val s = pm?.state?.collectAsState()?.value
                                     Text("Status: ${if(s?.isLifetime == true) "Lifetime" else if(s?.subActive == true) "Langganan aktif" else "Premium"}", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
