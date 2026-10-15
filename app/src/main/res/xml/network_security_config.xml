@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">tikdown-api-beta.vercel.app</domain>
+        <pin-set expiration="2027-01-01">
+            <pin digest="SHA-256">xRUwi70J41GFIbtkDY38VXIAoWtbsGGG+LWfenCZh7k=</pin>
+            <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wGlLQ2M=</pin>
+        </pin-set>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

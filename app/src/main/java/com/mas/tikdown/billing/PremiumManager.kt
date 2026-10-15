@@ -34,6 +34,9 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     private val _state = MutableStateFlow(loadCached())
     val state: StateFlow<PremiumState> = _state
 
+    // Singleton OkHttpClient (ponytail: gunakan Application scope di production untuk connection pool)
+    private val httpClient = OkHttpClient()
+
     // ponytail: Play Billing real; sebelum produk dibuat di Console, billing tetap jalan (query kosong) — app tidak crash, isPremium pakai cache prefs.
     fun start() { if (!billing.isReady) billing.startConnection(this) }
 
@@ -145,13 +148,17 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     }
 
     fun buyLifetime(activity: Activity) {
-        val d = detailsLifetime ?: run { fakeGrantLifetimeForDebug(); return } // ponytail: fallback debug bila produk belum dibuat di Console
+        val d = detailsLifetime ?: run {
+            // Produk belum dibuat di Play Console — jangan grant premium
+            // ponytail: ganti jadi toast "Produk belum tersedia" di UI
+            return
+        }
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build())).build()
         billing.launchBillingFlow(activity, params)
     }
     fun buyMonthly(activity: Activity) {
-        val d = detailsMonthly ?: run { fakeGrantSubForDebug(); return }
+        val d = detailsMonthly ?: return
         val offer = d.subscriptionOfferDetails?.firstOrNull() ?: return
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).setOfferToken(offer.offerToken).build())).build()
@@ -159,8 +166,7 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     }
 
     // Debug helper saat produk belum ada di Play Console — hapus sebelum release!
-    private fun fakeGrantLifetimeForDebug() { saveLifetime() }
-    private fun fakeGrantSubForDebug() { saveSub(System.currentTimeMillis()+30L*24*3600*1000) }
+    // (fakeGrantLifetimeForDebug/fakeGrantSubForDebug sudah dihapus — grant hanya dari billing asli)
 
     // Untuk testing: reset
     fun debugReset() { prefs.edit().remove("premium_lifetime").remove("premium_sub_expiry").apply(); _state.value = loadCached() }

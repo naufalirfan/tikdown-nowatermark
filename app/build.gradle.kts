@@ -1,12 +1,19 @@
-
 import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
     id("kotlin-parcelize")
 }
+
+// Top-level (di luar receiver android DSL); import eksplisit karena
+// identifier `java` di Kotlin DSL ambigu dengan ekstensi java milik Project
+val ksProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) load(f.inputStream())
+}
+val buildEnv = System.getenv()
+
 android {
     namespace = "com.mas.tikdown"
     compileSdk = 34
@@ -20,33 +27,20 @@ android {
     }
     signingConfigs {
         create("release") {
-            val ksFile = rootProject.file("keystore.properties")
-            val ksProps = Properties().apply {
-                if (ksFile.exists()) {
-                    ksFile.inputStream().use { load(it) }
-                }
-            }
-            val env = System.getenv()
-            val storeFilePath = ksProps.getProperty("storeFile") ?: env["TIKDOWN_STORE_FILE"]
-            if (!storeFilePath.isNullOrBlank() && file(storeFilePath).exists()) {
-                storeFile = file(storeFilePath)
-                storePassword = ksProps.getProperty("storePassword") ?: env.getOrDefault("TIKDOWN_STORE_PASSWORD", "")
-                keyAlias = ksProps.getProperty("keyAlias") ?: env.getOrDefault("TIKDOWN_KEY_ALIAS", "")
-                keyPassword = ksProps.getProperty("keyPassword") ?: env.getOrDefault("TIKDOWN_KEY_PASSWORD", "")
-            }
+            // isi di keystore.properties atau env — jangan commit ke git
+            val p = (ksProps.getProperty("storeFile") ?: buildEnv["TIKDOWN_STORE_FILE"])?.takeIf { it.isNotBlank() }
+            storeFile = p?.let { file(it) }
+            storePassword = ksProps.getProperty("storePassword") ?: buildEnv["TIKDOWN_STORE_PASSWORD"] ?: ""
+            keyAlias = ksProps.getProperty("keyAlias") ?: buildEnv["TIKDOWN_KEY_ALIAS"] ?: ""
+            keyPassword = ksProps.getProperty("keyPassword") ?: buildEnv["TIKDOWN_KEY_PASSWORD"] ?: ""
         }
     }
     buildTypes {
         release {
-            val releaseSigning = signingConfigs.getByName("release")
-            if (releaseSigning.storeFile != null && releaseSigning.storeFile!!.exists()) {
-                signingConfig = releaseSigning
-            } else {
-                signingConfig = signingConfigs.getByName("debug")
-            }
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            isShrinkResources = false
         }
     }
     compileOptions {
