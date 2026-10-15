@@ -88,6 +88,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # file() di signingConfigs resolve relatif ke module dir (app/), jadi
+      # decode ke app/ dan env cukup nama file saja — jangan pakai prefix path.
       - name: Decode Keystore
         env:
           TIKDOWN_KEYSTORE_BASE64: ${{ secrets.TIKDOWN_KEYSTORE_BASE64 }}
@@ -97,7 +99,7 @@ jobs:
 
       - name: Build Release Bundle (AAB)
         env:
-          TIKDOWN_STORE_FILE: app/tikdown-release.jks
+          TIKDOWN_STORE_FILE: tikdown-release.jks
           TIKDOWN_STORE_PASSWORD: ${{ secrets.TIKDOWN_STORE_PASSWORD }}
           TIKDOWN_KEY_ALIAS: ${{ secrets.TIKDOWN_KEY_ALIAS }}
           TIKDOWN_KEY_PASSWORD: ${{ secrets.TIKDOWN_KEY_PASSWORD }}
