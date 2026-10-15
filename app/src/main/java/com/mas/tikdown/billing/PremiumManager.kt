@@ -66,7 +66,7 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
                     if (r.isSuccessful && j.optBoolean("verified", false) && j.optBoolean("isPremium", false)) {
                         if (isSub) saveSub(j.optLong("expiryMs", System.currentTimeMillis() + 30L * 24 * 3600 * 1000))
                         else saveLifetime()
-                    } else if (r.code() == 403) {
+                    } else if (r.code == 403) {
                         // server bilang purchase tidak valid / tidak aktif → cabut entitlement lokal
                         if (isSub) prefs.edit().remove("premium_sub_expiry").apply()
                         else prefs.edit().remove("premium_lifetime").apply()
