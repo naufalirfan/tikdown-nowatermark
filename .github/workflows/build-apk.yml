@@ -3,10 +3,45 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
+  verify:
+    name: Verify (lint + startup test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Gate: lint + Robolectric smoke test harus hijau dulu.
+      # Kalau merah, job verify gagal dan job build tidak jalan -> tidak ada artifact FC.
+      - name: Lint + Startup Smoke Test
+        run: ./gradlew lintDebug testDebugUnitTest --stacktrace
+
+      - name: Upload lint report (kalau gagal)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-and-test-reports
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/tests/
+          retention-days: 7
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
 
     steps:
