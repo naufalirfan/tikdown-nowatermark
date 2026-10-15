@@ -6,6 +6,11 @@ import android.content.SharedPreferences
 import com.android.billingclient.api.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 
 // Product IDs — buat di Google Play Console > Monetize > Products
 // Lifetime: managed product, Sub: subscription
@@ -43,6 +48,37 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
 
     fun isPremium(): Boolean = _state.value.isPremium
 
+    // === Server-side verification (anti-bajak): backend cek purchaseToken ke Google Play Developer API
+    // ponytail: fallback grace kalau backend offline — entitlement cache client-side tetap dipakai
+    private val VERIFY_URL = "https://tikdown-api-beta.vercel.app/api/verify-purchase"
+    private fun verifyServer(purchaseToken: String, productId: String, isSub: Boolean) {
+        Thread {
+            try {
+                val body = JSONObject()
+                    .put("purchaseToken", purchaseToken)
+                    .put("productId", productId)
+                    .put("isSubscription", isSub)
+                    .toString()
+                val req = Request.Builder().url(VERIFY_URL)
+                    .post(body.toRequestBody("application/json".toMediaType())).build()
+                OkHttpClient().newCall(req).execute().use { r ->
+                    val j = JSONObject(r.body?.string() ?: "{}")
+                    if (r.isSuccessful && j.optBoolean("verified", false) && j.optBoolean("isPremium", false)) {
+                        if (isSub) saveSub(j.optLong("expiryMs", System.currentTimeMillis() + 30L * 24 * 3600 * 1000))
+                        else saveLifetime()
+                    } else if (r.code() == 403) {
+                        // server bilang purchase tidak valid / tidak aktif → cabut entitlement lokal
+                        if (isSub) prefs.edit().remove("premium_sub_expiry").apply()
+                        else prefs.edit().remove("premium_lifetime").apply()
+                        _state.value = loadCached()
+                    }
+                }
+            } catch (_: Exception) {
+                // offline / backend mati → biarkan hasil query client-side (grace)
+            }
+        }.start()
+    }
+
     // === Billing connection ===
     override fun onBillingSetupFinished(r: BillingResult) {
         if (r.responseCode == BillingClient.BillingResponseCode.OK) {
@@ -73,8 +109,10 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
         // INAPP
         billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { _, list ->
             if (list.any { it.products.contains(PremiumIds.LIFETIME) && it.purchaseState == Purchase.PurchaseState.PURCHASED }) {
+                // client-side cache (offline), lalu double-check server
                 saveLifetime()
-                list.filter { it.products.contains(PremiumIds.LIFETIME) }.forEach { ack(it) }
+                list.filter { it.products.contains(PremiumIds.LIFETIME) && it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                    .forEach { ack(it); verifyServer(it.purchaseToken, PremiumIds.LIFETIME, false) }
             }
         }
         // SUBS
@@ -84,7 +122,7 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
                 // ponytail: expiry simpel +30 hari dari purchaseTime; production pakai Real-time Developer Notifications / server verify
                 val expiry = sub.purchaseTime + 30L*24*3600*1000
                 if (expiry > System.currentTimeMillis()) saveSub(expiry)
-                ack(sub)
+                ack(sub); verifyServer(sub.purchaseToken, PremiumIds.MONTHLY, true)
             }
         }
     }
@@ -99,8 +137,8 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
         if (r.responseCode == BillingClient.BillingResponseCode.OK && list != null) {
             list.forEach { p ->
                 when {
-                    p.products.contains(PremiumIds.LIFETIME) -> { saveLifetime(); ack(p) }
-                    p.products.contains(PremiumIds.MONTHLY) -> { saveSub(p.purchaseTime + 30L*24*3600*1000); ack(p) }
+                    p.products.contains(PremiumIds.LIFETIME) -> { saveLifetime(); ack(p); verifyServer(p.purchaseToken, PremiumIds.LIFETIME, false) }
+                    p.products.contains(PremiumIds.MONTHLY) -> { saveSub(p.purchaseTime + 30L*24*3600*1000); ack(p); verifyServer(p.purchaseToken, PremiumIds.MONTHLY, true) }
                 }
             }
         }
