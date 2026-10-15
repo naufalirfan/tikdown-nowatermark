@@ -64,7 +64,7 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
                     .toString()
                 val req = Request.Builder().url(VERIFY_URL)
                     .post(body.toRequestBody("application/json".toMediaType())).build()
-                OkHttpClient().newCall(req).execute().use { r ->
+                httpClient.newCall(req).execute().use { r ->
                     val j = JSONObject(r.body?.string() ?: "{}")
                     if (r.isSuccessful && j.optBoolean("verified", false) && j.optBoolean("isPremium", false)) {
                         if (isSub) saveSub(j.optLong("expiryMs", System.currentTimeMillis() + 30L * 24 * 3600 * 1000))
