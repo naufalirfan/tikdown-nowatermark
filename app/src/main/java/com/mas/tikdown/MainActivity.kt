@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -79,7 +81,12 @@ fun TikDownAppContent(adManager: AdManager) {
                 }
             }
         ) { pad ->
-            Column(Modifier.padding(pad).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.padding(pad).padding(16.dp).fillMaxSize()
+                    .then(if (tab != 1) Modifier.verticalScroll(scroll) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(ctx.getString(com.mas.tikdown.R.string.disclaimer), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
 
                 when (tab) {
