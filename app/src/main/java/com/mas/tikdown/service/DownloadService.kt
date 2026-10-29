@@ -2,6 +2,8 @@ package com.mas.tikdown.service
 
 import android.app.*
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -22,16 +24,17 @@ class DownloadService : Service() {
             .setProgress(0,0,true)
             .setOngoing(true)
             .build()
-        // targetSdk >= 35 butuh FGS type di startForeground
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            val type: Int = when {
-                intent?.hasExtra("fgs_type") && intent.getIntExtra("fgs_type", 0) == android.app.PendingIntent.FLAG_IMMUTABLE -> android.app.Notification.FLAG_NO_CLEAR
-                else -> android.app.Notification.FLAG_NO_CLEAR
+        // targetSdk >= 34 wajib deklarasi FGS type di startForeground
+        ServiceCompat.startForeground(
+            this,
+            1,
+            notif,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
             }
-            startForeground(1, notif.setFlags(type))
-        } else {
-            startForeground(1, notif)
-        }
+        )
         return START_NOT_STICKY
     }
     fun updateProgress(p: Int, total: Int) {
