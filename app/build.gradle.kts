@@ -18,7 +18,7 @@ android {
     namespace = "com.mas.tikdown"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.mas.tikdown"
+        applicationId = "com.naufalirfan.tikdown"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
