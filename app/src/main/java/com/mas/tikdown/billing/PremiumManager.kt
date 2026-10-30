@@ -122,8 +122,9 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
                 QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.LIFETIME).setProductType(BillingClient.ProductType.INAPP).build(),
                 QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.MONTHLY).setProductType(BillingClient.ProductType.SUBS).build()
             )).build()
-        billing.queryProductDetailsAsync(params) { res, list ->
+        billing.queryProductDetailsAsync(params) { res, result ->
             if (res.responseCode == BillingClient.BillingResponseCode.OK) {
+                val list = result.productDetailsList ?: emptyList()
                 detailsLifetime = list.find { it.productId == PremiumIds.LIFETIME }
                 detailsMonthly = list.find { it.productId == PremiumIds.MONTHLY }
                 _notice.value = if (detailsLifetime == null && detailsMonthly == null)
