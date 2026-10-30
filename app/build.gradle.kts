@@ -16,18 +16,18 @@ val buildEnv = System.getenv()
 
 android {
     namespace = "com.mas.tikdown"
-    compileSdk = 34
+    compileSdk = 35
     defaultConfig {
         applicationId = "com.mas.tikdown"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         create("release") {
-            // isi di keystore.properties atau env — jangan commit ke git
+            // isi di keystore.properties atau env â jangan commit ke git
             val p = (ksProps.getProperty("storeFile") ?: buildEnv["TIKDOWN_STORE_FILE"])?.takeIf { it.isNotBlank() }
             storeFile = p?.let { file(it) }
             storePassword = ksProps.getProperty("storePassword") ?: buildEnv["TIKDOWN_STORE_PASSWORD"] ?: ""
@@ -84,7 +84,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
-    // Startup smoke test (Robolectric) — verifikasi sebelum build
+    // Startup smoke test (Robolectric) â verifikasi sebelum build
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.11.1")
     testImplementation("androidx.test:core:1.5.0")

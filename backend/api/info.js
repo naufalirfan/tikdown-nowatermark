@@ -1,4 +1,4 @@
-// Vercel Serverless — GET /api/info?url={tiktokUrl}
+// Vercel Serverless â GET /api/info?url={tiktokUrl}
 // Proxy ke tikwm.com (public) + fallback. CORS enabled.
 // Deploy: vercel --prod (dari folder backend/)
 export default async function handler(req, res) {
@@ -14,7 +14,7 @@ export default async function handler(req, res) {
   }
 
   const abs = u => !u ? null : (u.startsWith("/") ? "https://www.tikwm.com"+u : u);
-  // 1) coba tikwm.com — paling stabil untuk no-watermark HD
+  // 1) coba tikwm.com â paling stabil untuk no-watermark HD
   try {
     const body = new URLSearchParams({ url: tiktokUrl, count: '12', cursor: '0', web: '1', hd: '1' });
     const r = await fetch('https://www.tikwm.com/api/', {
@@ -44,13 +44,13 @@ export default async function handler(req, res) {
         _source: 'tikwm'
       });
     }
-    // jika tikwm gagal, lanjut fallback di bawah — jangan return error dulu
-    console.warn('tikwm fail', JSON.stringify(j).slice(0,500));
+    // jika tikwm gagal, lanjut fallback ke provider kedua di bawah
+    console.warn('tikwm fail, try provider2', JSON.stringify(j).slice(0,500));
   } catch (e) {
     console.warn('tikwm error', e.message);
   }
 
-  // 2) fallback: coba snap-like endpoint publik (opsional, bisa ditambah)
-  // ponytail: tambah provider lain di sini jika tikwm rate-limit; cukup append if-block.
+  // 2) fallback: ambil dari provider alternatif (bisa ditambah nanti)
+  // ponytail: provider kedua akan diimplementasikan jika tikwm rate-limit
   return res.status(502).json({ code: 502, msg: 'gagal fetch TikTok (coba lagi / ganti provider)', tiktokUrl });
 }

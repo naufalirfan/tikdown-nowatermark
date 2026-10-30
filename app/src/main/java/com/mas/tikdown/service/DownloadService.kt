@@ -2,8 +2,11 @@ package com.mas.tikdown.service
 
 import android.app.*
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.mas.tikdown.R
 
 class DownloadService : Service() {
@@ -17,17 +20,27 @@ class DownloadService : Service() {
         val notif = NotificationCompat.Builder(this, "download")
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("TikDown")
-            .setContentText(intent?.getStringExtra("text") ?: "Mengunduh…")
+            .setContentText(intent?.getStringExtra("text") ?: "Mengunduhâ¦")
             .setProgress(0,0,true)
             .setOngoing(true)
             .build()
-        startForeground(1, notif)
+        // targetSdk >= 34 wajib deklarasi FGS type di startForeground
+        ServiceCompat.startForeground(
+            this,
+            1,
+            notif,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
+        )
         return START_NOT_STICKY
     }
     fun updateProgress(p: Int, total: Int) {
         val notif = NotificationCompat.Builder(this, "download")
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Mengunduh… $p%")
+            .setContentTitle("Mengunduhâ¦ $p%")
             .setProgress(100, p, false).setOngoing(true).build()
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(1, notif)
         if (p >= 100) stopSelf()

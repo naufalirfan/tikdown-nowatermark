@@ -34,6 +34,10 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     private val _state = MutableStateFlow(loadCached())
     val state: StateFlow<PremiumState> = _state
 
+    // Pesan terakhir dari Play Billing — dipakai UI supaya tombol tidak gagal diam-diam
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice
+
     // Singleton OkHttpClient (ponytail: gunakan Application scope di production untuk connection pool)
     private val httpClient = OkHttpClient()
 
@@ -85,11 +89,27 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     // === Billing connection ===
     override fun onBillingSetupFinished(r: BillingResult) {
         if (r.responseCode == BillingClient.BillingResponseCode.OK) {
+            _notice.value = null
             queryPurchases()
             queryProductDetails()
+        } else {
+            _notice.value = "Play Billing tidak tersedia (${code(r.responseCode)}). ${r.debugMessage}"
         }
     }
-    override fun onBillingServiceDisconnected() {}
+    override fun onBillingServiceDisconnected() {
+        _notice.value = "Koneksi Play Billing terputus — coba lagi"
+    }
+
+    private fun code(c: Int): String = when (c) {
+        BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> "BILLING_UNAVAILABLE"
+        BillingClient.BillingResponseCode.SERVICE_DISCONNECTED -> "SERVICE_DISCONNECTED"
+        BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE -> "SERVICE_UNAVAILABLE"
+        BillingClient.BillingResponseCode.ITEM_UNAVAILABLE -> "ITEM_UNAVAILABLE"
+        BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> "ITEM_ALREADY_OWNED"
+        BillingClient.BillingResponseCode.USER_CANCELED -> "USER_CANCELED"
+        BillingClient.BillingResponseCode.DEVELOPER_ERROR -> "DEVELOPER_ERROR"
+        else -> "code $c"
+    }
 
     private var detailsLifetime: ProductDetails? = null
     private var detailsMonthly: ProductDetails? = null
@@ -104,6 +124,11 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
             if (res.responseCode == BillingClient.BillingResponseCode.OK) {
                 detailsLifetime = list.find { it.productId == PremiumIds.LIFETIME }
                 detailsMonthly = list.find { it.productId == PremiumIds.MONTHLY }
+                _notice.value = if (detailsLifetime == null && detailsMonthly == null)
+                    "Produk belum ada di Play Console (${PremiumIds.LIFETIME}, ${PremiumIds.MONTHLY}). Upgrade belum bisa diproses."
+                else null
+            } else {
+                _notice.value = "Gagal memuat produk (${code(res.responseCode)}). ${res.debugMessage}"
             }
         }
     }
@@ -138,31 +163,42 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
 
     override fun onPurchasesUpdated(r: BillingResult, list: MutableList<Purchase>?) {
         if (r.responseCode == BillingClient.BillingResponseCode.OK && list != null) {
+            _notice.value = null
             list.forEach { p ->
                 when {
+                    p.purchaseState == Purchase.PurchaseState.PENDING ->
+                        _notice.value = "Pembayaran pending — premium aktif setelah pembayaran selesai"
                     p.products.contains(PremiumIds.LIFETIME) -> { saveLifetime(); ack(p); verifyServer(p.purchaseToken, PremiumIds.LIFETIME, false) }
                     p.products.contains(PremiumIds.MONTHLY) -> { saveSub(p.purchaseTime + 30L*24*3600*1000); ack(p); verifyServer(p.purchaseToken, PremiumIds.MONTHLY, true) }
                 }
             }
+        } else if (r.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+            queryPurchases()
+        } else if (r.responseCode != BillingClient.BillingResponseCode.USER_CANCELED) {
+            _notice.value = "Pembelian gagal (${code(r.responseCode)}). ${r.debugMessage}"
         }
     }
 
-    fun buyLifetime(activity: Activity) {
-        val d = detailsLifetime ?: run {
-            // Produk belum dibuat di Play Console — jangan grant premium
-            // ponytail: ganti jadi toast "Produk belum tersedia" di UI
-            return
-        }
+    /** @return null kalau billing flow terbuka, atau pesan error untuk ditampilkan ke user */
+    fun buyLifetime(activity: Activity): String? {
+        if (!billing.isReady) { start(); return "Play Billing belum siap — tunggu sebentar lalu coba lagi" }
+        val d = detailsLifetime ?: return "Produk ${PremiumIds.LIFETIME} belum tersedia di Play Console"
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build())).build()
-        billing.launchBillingFlow(activity, params)
+        val r = billing.launchBillingFlow(activity, params)
+        return if (r.responseCode == BillingClient.BillingResponseCode.OK) null
+        else "Tidak bisa membuka pembayaran (${code(r.responseCode)}). ${r.debugMessage}"
     }
-    fun buyMonthly(activity: Activity) {
-        val d = detailsMonthly ?: return
-        val offer = d.subscriptionOfferDetails?.firstOrNull() ?: return
+    fun buyMonthly(activity: Activity): String? {
+        if (!billing.isReady) { start(); return "Play Billing belum siap — tunggu sebentar lalu coba lagi" }
+        val d = detailsMonthly ?: return "Langganan ${PremiumIds.MONTHLY} belum tersedia di Play Console"
+        val offer = d.subscriptionOfferDetails?.firstOrNull()
+            ?: return "Paket langganan belum punya harga/offer aktif di Play Console"
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).setOfferToken(offer.offerToken).build())).build()
-        billing.launchBillingFlow(activity, params)
+        val r = billing.launchBillingFlow(activity, params)
+        return if (r.responseCode == BillingClient.BillingResponseCode.OK) null
+        else "Tidak bisa membuka langganan (${code(r.responseCode)}). ${r.debugMessage}"
     }
 
     // Debug helper saat produk belum ada di Play Console — hapus sebelum release!

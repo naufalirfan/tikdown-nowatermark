@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
     lateinit var adManager: AdManager
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 13+ butuh izin runtime untuk notifikasi "unduhan selesai"
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 100)
+        }
         adManager = AdManager(this)
         // GMS Ads bisa throw di device tanpa Play Services / di Robolectric.
         // Startup tidak boleh crash hanya karena iklan gagal preload.
@@ -60,8 +66,8 @@ fun TikDownAppContent(adManager: AdManager) {
     val state by vm.state.collectAsState()
     val history by vm.history.collectAsState()
     var tab by remember { mutableStateOf(0) } // 0 Beranda, 1 Riwayat, 2 Premium
-    // refresh premium after billing callback delay
-    LaunchedEffect(tab) { vm.refreshEntitlement() }
+    // refresh premium after billing callback delay; buka tab Premium = retry koneksi billing
+    LaunchedEffect(tab) { vm.refreshEntitlement(); if (tab == 2) vm.premiumMgr()?.start() }
 
     val isPremium = state.isPremium
 
@@ -97,10 +103,10 @@ fun TikDownAppContent(adManager: AdManager) {
 
                 when (tab) {
                     0 -> {
-                        // quota banner
+                        // info kualitas (bukan kuota)
                         Card(colors = CardDefaults.cardColors(containerColor = if(isPremium) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Sisa gratis hari ini: ${state.quotaLeft}/3 (SD 576p)", style = MaterialTheme.typography.labelMedium)
+                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Gratis unlimited (SD 576p). HD/4K: Premium atau 1 token iklan.", style = MaterialTheme.typography.labelMedium)
                                 if (!isPremium && state.hdTokens > 0) Text("HD tokens: ${state.hdTokens}", style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -115,6 +121,9 @@ fun TikDownAppContent(adManager: AdManager) {
                         }
                         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        state.success?.let {
+                            Text("✓ $it", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                        }
 
                         state.info?.let { info ->
                             Card(Modifier.fillMaxWidth()) {
@@ -123,20 +132,14 @@ fun TikDownAppContent(adManager: AdManager) {
                                     Text(info.title ?: "Video TikTok", style = MaterialTheme.typography.titleMedium)
                                     info.author?.let { Text("@$it", style = MaterialTheme.typography.labelMedium) }
 
-                                    val canDl = vm.quotaMgr()?.canDownload(isPremium) == true
-                                    if (!canDl && !isPremium) {
-                                        Text(ctx.getString(com.mas.tikdown.R.string.quota_exhausted), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                                        Button(onClick = { tab = 2 }, modifier = Modifier.fillMaxWidth()) { Text("Upgrade Premium") }
-                                    }
-
-                                    // SD 576p — always allowed if quota ok
+                                    // SD 576p — selalu boleh, gratis unlimited
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         Button(
                                             onClick = {
                                                 if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = false) {} }
                                                 else vm.download(false, preferHd = false) {}
                                             },
-                                            enabled = canDl || isPremium
+                                            enabled = !state.loading
                                         ) { Text("SD 576p") }
 
                                         // HD/4K — premium or rewarded token
@@ -148,7 +151,7 @@ fun TikDownAppContent(adManager: AdManager) {
                                                     else vm.download(false, preferHd = true) {}
                                                 }
                                             },
-                                            enabled = (canDl || isPremium) && hdEnabled
+                                            enabled = hdEnabled && !state.loading
                                         ) { Text("HD/4K") }
 
                                         // Watch ad for HD if locked
@@ -212,10 +215,13 @@ fun TikDownAppContent(adManager: AdManager) {
                     }
                     2 -> {
                         // Premium screen
+                        val pmMgr = vm.premiumMgr()
+                        val fallbackNotice = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
+                        val billingNotice by (pmMgr?.notice ?: fallbackNotice).collectAsState()
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(if(isPremium) "★ Kamu Premium" else "Upgrade ke Premium", style = MaterialTheme.typography.titleLarge)
-                                Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: 3 video/hari, max 576p + iklan. Premium: unlimited, 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
+                                Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: unduhan unlimited, max 576p + iklan. Premium: 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
                                 if (isPremium) {
                                     val pm = vm.premiumMgr()
                                     val s = pm?.state?.collectAsState()?.value
@@ -224,8 +230,17 @@ fun TikDownAppContent(adManager: AdManager) {
                             }
                         }
                         if (!isPremium) {
-                            Button(onClick = { if (act != null) vm.premiumMgr()?.buyLifetime(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_lifetime)) }
-                            OutlinedButton(onClick = { if (act != null) vm.premiumMgr()?.buyMonthly(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_monthly)) }
+                            Button(onClick = {
+                                val err = act?.let { pmMgr?.buyLifetime(it) }
+                                if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_lifetime)) }
+                            OutlinedButton(onClick = {
+                                val err = act?.let { pmMgr?.buyMonthly(it) }
+                                if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_monthly)) }
+                            billingNotice?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
                             Text("1x beli = selamanya. Langganan = auto-renew/batal kapan saja. Butuh Play Console > Products: ${com.mas.tikdown.billing.PremiumIds.LIFETIME} & ${com.mas.tikdown.billing.PremiumIds.MONTHLY}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         } else {
                             OutlinedButton(onClick = { vm.refreshEntitlement() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }
