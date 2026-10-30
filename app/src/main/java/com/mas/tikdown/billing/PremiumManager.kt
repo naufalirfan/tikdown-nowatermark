@@ -29,7 +29,9 @@ data class PremiumState(
 class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, BillingClientStateListener {
     private val prefs: SharedPreferences = ctx.getSharedPreferences("tikdown_prefs", Context.MODE_PRIVATE)
     private var billing: BillingClient = BillingClient.newBuilder(ctx)
-        .setListener(this).enablePendingPurchases().build()
+        .setListener(this)
+        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+        .build()
 
     private val _state = MutableStateFlow(loadCached())
     val state: StateFlow<PremiumState> = _state

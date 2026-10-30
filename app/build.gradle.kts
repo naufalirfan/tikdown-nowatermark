@@ -16,13 +16,13 @@ val buildEnv = System.getenv()
 
 android {
     namespace = "com.mas.tikdown"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.naufalirfan.tikdown"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -79,7 +79,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-ads:23.0.0")
     implementation("com.google.android.ump:user-messaging-platform:3.0.0")
     // Play Billing (Premium: lifetime 60k + sub 5k/bln)
-    implementation("com.android.billingclient:billing-ktx:7.0.0")
+    implementation("com.android.billingclient:billing-ktx:8.0.0")
     // Core
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
