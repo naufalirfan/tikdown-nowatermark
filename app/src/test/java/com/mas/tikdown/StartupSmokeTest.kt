@@ -18,7 +18,7 @@ class StartupSmokeTest {
     @Test
     fun application_onCreate_tanpaCrash() {
         val app = ApplicationProvider.getApplicationContext<TikDownApp>()
-        assertEquals("com.mas.tikdown", app.packageName)
+        assertEquals("com.naufalirfan.tikdown", app.packageName)
     }
 
     @Test
