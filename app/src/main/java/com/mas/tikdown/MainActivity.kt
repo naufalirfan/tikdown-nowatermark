@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
     lateinit var adManager: AdManager
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 13+ butuh izin runtime untuk notifikasi "unduhan selesai"
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 100)
+        }
         adManager = AdManager(this)
         // GMS Ads bisa throw di device tanpa Play Services / di Robolectric.
         // Startup tidak boleh crash hanya karena iklan gagal preload.
@@ -60,8 +66,8 @@ fun TikDownAppContent(adManager: AdManager) {
     val state by vm.state.collectAsState()
     val history by vm.history.collectAsState()
     var tab by remember { mutableStateOf(0) } // 0 Beranda, 1 Riwayat, 2 Premium
-    // refresh premium after billing callback delay
-    LaunchedEffect(tab) { vm.refreshEntitlement() }
+    // refresh premium after billing callback delay; buka tab Premium = retry koneksi billing
+    LaunchedEffect(tab) { vm.refreshEntitlement(); if (tab == 2) vm.premiumMgr()?.start() }
 
     val isPremium = state.isPremium
 
@@ -212,6 +218,9 @@ fun TikDownAppContent(adManager: AdManager) {
                     }
                     2 -> {
                         // Premium screen
+                        val pmMgr = vm.premiumMgr()
+                        val fallbackNotice = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
+                        val billingNotice by (pmMgr?.notice ?: fallbackNotice).collectAsState()
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(if(isPremium) "★ Kamu Premium" else "Upgrade ke Premium", style = MaterialTheme.typography.titleLarge)
@@ -224,8 +233,17 @@ fun TikDownAppContent(adManager: AdManager) {
                             }
                         }
                         if (!isPremium) {
-                            Button(onClick = { if (act != null) vm.premiumMgr()?.buyLifetime(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_lifetime)) }
-                            OutlinedButton(onClick = { if (act != null) vm.premiumMgr()?.buyMonthly(act) }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_monthly)) }
+                            Button(onClick = {
+                                val err = act?.let { pmMgr?.buyLifetime(it) }
+                                if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_lifetime)) }
+                            OutlinedButton(onClick = {
+                                val err = act?.let { pmMgr?.buyMonthly(it) }
+                                if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth()) { Text(ctx.getString(com.mas.tikdown.R.string.buy_monthly)) }
+                            billingNotice?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
                             Text("1x beli = selamanya. Langganan = auto-renew/batal kapan saja. Butuh Play Console > Products: ${com.mas.tikdown.billing.PremiumIds.LIFETIME} & ${com.mas.tikdown.billing.PremiumIds.MONTHLY}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         } else {
                             OutlinedButton(onClick = { vm.refreshEntitlement() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }

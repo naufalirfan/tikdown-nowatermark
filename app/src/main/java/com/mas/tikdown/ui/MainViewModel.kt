@@ -24,7 +24,9 @@ class MainViewModel : ViewModel() {
     private var repo: DownloadRepository? = null
     private var quota: com.mas.tikdown.premium.QuotaManager? = null
     private var premium: com.mas.tikdown.billing.PremiumManager? = null
+    private var appCtx: Context? = null
     fun attach(ctx: Context) {
+        appCtx = ctx.applicationContext
         if (repo == null) repo = DownloadRepository(ctx.applicationContext)
         if (quota == null) quota = com.mas.tikdown.premium.QuotaManager(ctx.applicationContext)
         if (premium == null) {
@@ -77,6 +79,7 @@ class MainViewModel : ViewModel() {
             _state.update { it.copy(loading = true) }
             val r = repo!!.downloadToGallery(info, asAudio, preferHd = wantHd || prem && !asAudio)
             if (r.isSuccess && !asAudio) quota?.recordDownload(prem)
+            r.getOrNull()?.let { f -> appCtx?.let { com.mas.tikdown.util.DownloadNotifier.success(it, f, asAudio) } }
             _state.update { it.copy(loading = false, lastFile = r.getOrNull(), error = r.exceptionOrNull()?.message) }
             refreshEntitlement()
             onDone(r)
