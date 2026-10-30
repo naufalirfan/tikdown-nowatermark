@@ -103,10 +103,10 @@ fun TikDownAppContent(adManager: AdManager) {
 
                 when (tab) {
                     0 -> {
-                        // quota banner
+                        // info kualitas (bukan kuota)
                         Card(colors = CardDefaults.cardColors(containerColor = if(isPremium) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Sisa gratis hari ini: ${state.quotaLeft}/3 (SD 576p)", style = MaterialTheme.typography.labelMedium)
+                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Gratis unlimited (SD 576p). HD/4K: Premium atau 1 token iklan.", style = MaterialTheme.typography.labelMedium)
                                 if (!isPremium && state.hdTokens > 0) Text("HD tokens: ${state.hdTokens}", style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -121,6 +121,9 @@ fun TikDownAppContent(adManager: AdManager) {
                         }
                         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        state.success?.let {
+                            Text("✓ $it", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                        }
 
                         state.info?.let { info ->
                             Card(Modifier.fillMaxWidth()) {
@@ -129,20 +132,14 @@ fun TikDownAppContent(adManager: AdManager) {
                                     Text(info.title ?: "Video TikTok", style = MaterialTheme.typography.titleMedium)
                                     info.author?.let { Text("@$it", style = MaterialTheme.typography.labelMedium) }
 
-                                    val canDl = vm.quotaMgr()?.canDownload(isPremium) == true
-                                    if (!canDl && !isPremium) {
-                                        Text(ctx.getString(com.mas.tikdown.R.string.quota_exhausted), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                                        Button(onClick = { tab = 2 }, modifier = Modifier.fillMaxWidth()) { Text("Upgrade Premium") }
-                                    }
-
-                                    // SD 576p — always allowed if quota ok
+                                    // SD 576p — selalu boleh, gratis unlimited
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         Button(
                                             onClick = {
                                                 if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = false) {} }
                                                 else vm.download(false, preferHd = false) {}
                                             },
-                                            enabled = canDl || isPremium
+                                            enabled = !state.loading
                                         ) { Text("SD 576p") }
 
                                         // HD/4K — premium or rewarded token
@@ -154,7 +151,7 @@ fun TikDownAppContent(adManager: AdManager) {
                                                     else vm.download(false, preferHd = true) {}
                                                 }
                                             },
-                                            enabled = (canDl || isPremium) && hdEnabled
+                                            enabled = hdEnabled && !state.loading
                                         ) { Text("HD/4K") }
 
                                         // Watch ad for HD if locked
@@ -224,7 +221,7 @@ fun TikDownAppContent(adManager: AdManager) {
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(if(isPremium) "★ Kamu Premium" else "Upgrade ke Premium", style = MaterialTheme.typography.titleLarge)
-                                Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: 3 video/hari, max 576p + iklan. Premium: unlimited, 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
+                                Text(if(isPremium) "Unlimited download + 4K + tanpa iklan aktif." else "Free: unduhan unlimited, max 576p + iklan. Premium: 4K, tanpa iklan. Atau nonton iklan untuk 1x HD.", style = MaterialTheme.typography.bodySmall)
                                 if (isPremium) {
                                     val pm = vm.premiumMgr()
                                     val s = pm?.state?.collectAsState()?.value

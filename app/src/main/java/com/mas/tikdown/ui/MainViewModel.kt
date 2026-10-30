@@ -14,9 +14,9 @@ data class UiState(
     val info: TikInfoResponse? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    val success: String? = null,
     val lastFile: File? = null,
     val isPremium: Boolean = false,
-    val quotaLeft: Int = 3,
     val hdTokens: Int = 0
 )
 
@@ -38,7 +38,7 @@ class MainViewModel : ViewModel() {
     fun quotaMgr(): com.mas.tikdown.premium.QuotaManager? = quota
     fun refreshEntitlement() {
         val p = premium?.isPremium() ?: false
-        _state.update { it.copy(isPremium = p, quotaLeft = quota?.remainingFree() ?: 3, hdTokens = quota?.hdTokens() ?: 0) }
+        _state.update { it.copy(isPremium = p, hdTokens = quota?.hdTokens() ?: 0) }
     }
     fun grantHdToken() { quota?.grantHdToken(); refreshEntitlement() }
     fun canUseHd(): Boolean = _state.value.isPremium || (quota?.hasHdToken() == true)
@@ -46,7 +46,7 @@ class MainViewModel : ViewModel() {
     val state: StateFlow<UiState> = _state.asStateFlow()
     val history = MutableStateFlow<List<com.mas.tikdown.data.db.DownloadEntity>>(emptyList())
 
-    fun setInput(s: String) { _state.update { it.copy(inputUrl = s, error = null) } }
+    fun setInput(s: String) { _state.update { it.copy(inputUrl = s, error = null, success = null) } }
 
     fun fetchInfo() {
         val url = _state.value.inputUrl.trim()
@@ -59,15 +59,11 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    // resolution: preferHd=true hanya bila premium atau token tersedia
+    // Kualitas yang dibatasi, bukan jumlah: gratis = SD 576p, HD/4K = premium atau 1 token iklan
     fun download(asAudio: Boolean, preferHd: Boolean, onDone: (Result<File>) -> Unit) {
         val info = _state.value.info ?: return
         val prem = premium?.isPremium() == true
         val wantHd = preferHd && !asAudio
-        if (!asAudio && !quota!!.canDownload(prem)) {
-            _state.update { it.copy(error = "Limit gratis habis (3/hari). Upgrade Premium atau tunggu besok.") }
-            onDone(Result.failure(Exception("quota-exhausted"))); return
-        }
         if (wantHd && !prem) {
             // konsumsi 1 token rewarded bila ada
             if (quota?.consumeHdToken() != true) {
@@ -76,11 +72,17 @@ class MainViewModel : ViewModel() {
             }
         }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
+            _state.update { it.copy(loading = true, error = null, success = null) }
             val r = repo!!.downloadToGallery(info, asAudio, preferHd = wantHd || prem && !asAudio)
-            if (r.isSuccess && !asAudio) quota?.recordDownload(prem)
             r.getOrNull()?.let { f -> appCtx?.let { com.mas.tikdown.util.DownloadNotifier.success(it, f, asAudio) } }
-            _state.update { it.copy(loading = false, lastFile = r.getOrNull(), error = r.exceptionOrNull()?.message) }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    lastFile = r.getOrNull(),
+                    success = r.getOrNull()?.let { f -> "Berhasil diunduh: ${f.name}" },
+                    error = r.exceptionOrNull()?.message
+                )
+            }
             refreshEntitlement()
             onDone(r)
         }
