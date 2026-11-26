@@ -11,8 +11,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@style/Theme.TikDown">
-        <!-- AdMob Test App ID: ca-app-pub-3940256099942544~3347511713 -->
-        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>
+        <!-- AdMob Production App ID -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3711769019430264~4299902617"/>
         <activity android:name=".MainActivity" android:exported="true"
             android:theme="@style/Theme.TikDown">
             <intent-filter>
