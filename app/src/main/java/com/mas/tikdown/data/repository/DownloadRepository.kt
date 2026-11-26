@@ -34,12 +34,42 @@ class DownloadRepository(private val context: Context) {
     fun historyFlow() = db.historyDao().observeAll()
 
     suspend fun fetchInfo(url: String): Result<TikInfoResponse> = withContext(Dispatchers.IO) {
-        if (baseUrl.isBlank() || api == null) return@withContext Result.failure(Exception("Backend belum diset — isi baseUrl di DownloadRepository (BuildConfig)"))
+        if (baseUrl.isBlank()) return@withContext Result.failure(Exception("Backend belum diset — isi baseUrl di DownloadRepository"))
+        
+        // 1. Coba via Retrofit
         try {
-            val res = api!!.fetchInfo(url)
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(Exception("API ${res.code()} ${res.message()} — cek BASE_URL / RapidAPI key"))
-        } catch (e: Exception) { Result.failure(e) }
+            if (api != null) {
+                val res = api!!.fetchInfo(url)
+                if (res.isSuccessful && res.body() != null) {
+                    return@withContext Result.success(res.body()!!)
+                }
+            }
+        } catch (_: Throwable) {
+            // Jika ada ClassCastException / reflection issue di Retrofit / R8, lanjut ke fallback OkHttp
+        }
+
+        // 2. Direct OkHttp fallback (kebal R8 / reflection issue)
+        try {
+            val encoded = java.net.URLEncoder.encode(url, "UTF-8")
+            val targetUrl = "${baseUrl.trimEnd('/')}/api/info?url=$encoded"
+            val req = okhttp3.Request.Builder()
+                .url(targetUrl)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 TikDown/1.0.4")
+                .build()
+            val client = okhttp3.OkHttpClient()
+            client.newCall(req).execute().use { resp ->
+                val json = resp.body?.string()
+                if (resp.isSuccessful && !json.isNullOrBlank()) {
+                    val parsed = com.google.gson.Gson().fromJson(json, TikInfoResponse::class.java)
+                    if (parsed != null) {
+                        return@withContext Result.success(parsed)
+                    }
+                }
+                Result.failure(Exception("API respon ${resp.code}: gagal memproses link TikTok"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     // Download via streaming, simpan ke Movies/TikDown atau Music/TikDown
@@ -55,12 +85,25 @@ class DownloadRepository(private val context: Context) {
             val outDir = File(dir, "TikDown").apply { mkdirs() }
             val name = "tikdown_${System.currentTimeMillis()}.$ext"
             val outFile = File(outDir, name)
-            URL(src).openStream().use { input ->
-                FileOutputStream(outFile).use { out -> input.copyTo(out) }
+
+            val req = okhttp3.Request.Builder()
+                .url(src)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+                .build()
+            val client = okhttp3.OkHttpClient()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful || resp.body == null) throw Exception("Gagal download: HTTP ${resp.code}")
+                resp.body!!.byteStream().use { input ->
+                    FileOutputStream(outFile).use { out -> input.copyTo(out) }
+                }
             }
+
             val entity = DownloadEntity(
-                tiktokUrl = src, title = info.title, thumbnail = info.thumbnail,
-                filePath = outFile.absolutePath, type = if(asAudio) "audio" else "video"
+                tiktokUrl = src,
+                title = info.title,
+                thumbnail = info.resolvedThumbnail ?: info.thumbnail,
+                filePath = outFile.absolutePath,
+                type = if(asAudio) "audio" else "video"
             )
             db.historyDao().insert(entity)
             // scan media

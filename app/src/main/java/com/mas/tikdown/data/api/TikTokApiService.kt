@@ -1,23 +1,30 @@
 package com.mas.tikdown.data.api
 
+import androidx.annotation.Keep
+import com.google.gson.annotations.SerializedName
 import retrofit2.http.*
 import retrofit2.Response
 
 // ponytail: swap baseUrl via BuildConfig / env when backend ready
+@Keep
 data class TikInfoResponse(
-    val code: Int = 0,
-    val author: String? = null,
-    val title: String? = null,
-    val thumbnail: String? = null,
-    val play: String? = null,          // SD 576p (free)
-    val hdplay: String? = null,        // HD/4K (premium / rewarded)
-    val wmplay: String? = null,
-    val musicUrl: String? = null,
-    val music: String? = null,
-    val duration: Int? = null
+    @SerializedName("code") val code: Int = 0,
+    @SerializedName("author") val author: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("thumbnail") val thumbnail: String? = null,
+    @SerializedName("play") val play: String? = null,          // SD 576p (free)
+    @SerializedName("hdplay") val hdplay: String? = null,        // HD/4K (premium / rewarded)
+    @SerializedName("wmplay") val wmplay: String? = null,
+    @SerializedName("musicUrl") val musicUrl: String? = null,
+    @SerializedName("music") val music: String? = null,
+    @SerializedName("duration") val duration: Int? = null,
+    @SerializedName("videoUrl") private val rawVideoUrl: String? = null
 ) {
     // backward-compat: videoUrl bisa datang dari backend lama
-    val videoUrl: String? get() = hdplay ?: play
+    val videoUrl: String? get() = rawVideoUrl ?: hdplay ?: play
+
+    val resolvedThumbnail: String?
+        get() = thumbnail?.let { if (it.startsWith("/")) "https://www.tikwm.com$it" else it }
 }
 
 interface TikTokApiService {

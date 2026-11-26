@@ -117,23 +117,33 @@ class PremiumManager(private val ctx: Context) : PurchasesUpdatedListener, Billi
     private var detailsMonthly: ProductDetails? = null
 
     private fun queryProductDetails() {
-        val params = QueryProductDetailsParams.newBuilder()
+        val inAppParams = QueryProductDetailsParams.newBuilder()
             .setProductList(listOf(
-                QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.LIFETIME).setProductType(BillingClient.ProductType.INAPP).build(),
+                QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.LIFETIME).setProductType(BillingClient.ProductType.INAPP).build()
+            )).build()
+        billing.queryProductDetailsAsync(inAppParams) { res, result ->
+            if (res.responseCode == BillingClient.BillingResponseCode.OK) {
+                detailsLifetime = result.productDetailsList?.find { it.productId == PremiumIds.LIFETIME }
+            }
+            updateProductNotice()
+        }
+
+        val subsParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(listOf(
                 QueryProductDetailsParams.Product.newBuilder().setProductId(PremiumIds.MONTHLY).setProductType(BillingClient.ProductType.SUBS).build()
             )).build()
-        billing.queryProductDetailsAsync(params) { res, result ->
+        billing.queryProductDetailsAsync(subsParams) { res, result ->
             if (res.responseCode == BillingClient.BillingResponseCode.OK) {
-                val list = result.productDetailsList ?: emptyList()
-                detailsLifetime = list.find { it.productId == PremiumIds.LIFETIME }
-                detailsMonthly = list.find { it.productId == PremiumIds.MONTHLY }
-                _notice.value = if (detailsLifetime == null && detailsMonthly == null)
-                    "Produk belum ada di Play Console (${PremiumIds.LIFETIME}, ${PremiumIds.MONTHLY}). Upgrade belum bisa diproses."
-                else null
-            } else {
-                _notice.value = "Gagal memuat produk (${code(res.responseCode)}). ${res.debugMessage}"
+                detailsMonthly = result.productDetailsList?.find { it.productId == PremiumIds.MONTHLY }
             }
+            updateProductNotice()
         }
+    }
+
+    private fun updateProductNotice() {
+        _notice.value = if (detailsLifetime == null && detailsMonthly == null)
+            "Produk belum tersedia di Play Console (${PremiumIds.LIFETIME}, ${PremiumIds.MONTHLY})."
+        else null
     }
 
     fun queryPurchases() {

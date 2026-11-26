@@ -128,7 +128,8 @@ fun TikDownAppContent(adManager: AdManager) {
                         state.info?.let { info ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    info.thumbnail?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxWidth().height(180.dp)) }
+                                    val thumb = info.resolvedThumbnail ?: info.thumbnail
+                                    thumb?.let { AsyncImage(model = it, contentDescription = null, modifier = Modifier.fillMaxWidth().height(180.dp)) }
                                     Text(info.title ?: "Video TikTok", style = MaterialTheme.typography.titleMedium)
                                     info.author?.let { Text("@$it", style = MaterialTheme.typography.labelMedium) }
 

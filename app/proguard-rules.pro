@@ -8,17 +8,30 @@
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep class androidx.room.** { *; }
 
-# --- Retrofit/Gson: response models, API interfaces ---
+# --- Retrofit 2 + Coroutines suspend functions reflection fix in R8 ---
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep class retrofit2.** { *; }
+-dontwarn retrofit2.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+
+# --- Gson / Serialization ---
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class com.google.gson.** { *; }
 -keep class com.mas.tikdown.data.api.** { *; }
--keep class * implements retrofit2.Call { *; }
--keep class * implements retrofit2.http.* { *; }
--keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 
 # --- OkHttp/Okio ---
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }
--dontwarn okhttp3.**
--dontwarn okio.**
 
 # --- Play Billing ---
 -keep class com.android.billingclient.** { *; }
@@ -44,7 +57,3 @@
 
 # --- JSON / Serialization ---
 -keep class org.json.** { *; }
-
-# --- Optimize: allow obfuscation of private/internal logic ---
-# Data classes with @SerializedName keep field names via annotation
-# R8 will automatically keep fields annotated with @SerializedName
