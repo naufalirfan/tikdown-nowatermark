@@ -103,11 +103,24 @@ fun TikDownAppContent(adManager: AdManager) {
 
                 when (tab) {
                     0 -> {
-                        // info kualitas (bukan kuota)
-                        Card(colors = CardDefaults.cardColors(containerColor = if(isPremium) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Gratis unlimited (SD 576p). HD/4K: Premium atau 1 token iklan.", style = MaterialTheme.typography.labelMedium)
-                                if (!isPremium && state.hdTokens > 0) Text("HD tokens: ${state.hdTokens}", style = MaterialTheme.typography.labelSmall)
+                        // info kualitas (bukan kuota) + banner iklan
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = if(isPremium) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(if(isPremium) "★ Premium — Unlimited + 4K, tanpa iklan" else "Gratis unlimited (SD 576p). HD/4K: Premium atau 1 token iklan.", style = MaterialTheme.typography.labelMedium)
+                                    if (!isPremium && state.hdTokens > 0) Text("HD tokens: ${state.hdTokens}", style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (!isPremium) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        BannerAd(onHouseClick = { tab = 2 })
+                                    }
+                                }
                             }
                         }
                         OutlinedTextField(value = state.inputUrl, onValueChange = { vm.setInput(it) },
@@ -269,13 +282,13 @@ fun TikDownAppContent(adManager: AdManager) {
 
 // Banner: AdMob -> kalau no-fill/gagal load, ganti House Ads (promo Premium sendiri)
 @Composable
-fun BannerAd(onHouseClick: () -> Unit = {}) {
+fun BannerAd(modifier: Modifier = Modifier, onHouseClick: () -> Unit = {}) {
     val ctx = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     if (failed) {
         // House Ads — iklan sendiri, selalu punya isi walau AdMob kosong
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-             modifier = Modifier.fillMaxWidth()) {
+             modifier = modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -288,13 +301,13 @@ fun BannerAd(onHouseClick: () -> Unit = {}) {
     } else {
         AndroidView(factory = { context ->
             AdView(context).apply {
-                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(ctx, 360))
+                setAdSize(AdSize.BANNER)
                 adUnitId = AdIds.BANNER
                 adListener = object : com.google.android.gms.ads.AdListener() {
                     override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) { failed = true }
                 }
                 loadAd(AdRequest.Builder().build())
             }
-        }, modifier = Modifier.fillMaxWidth().height(50.dp))
+        }, modifier = modifier.fillMaxWidth().wrapContentHeight())
     }
 }
