@@ -172,16 +172,17 @@ fun TikDownAppContent(adManager: AdManager) {
                                         if (!isPremium && !vm.canUseHd()) {
                                             OutlinedButton(onClick = {
                                                 if (act != null) {
-                                                    if (adManager.isRewardedReady()) {
-                                                        adManager.showRewarded(act, onReward = {
+                                                    adManager.showRewarded(
+                                                        activity = act,
+                                                        onReward = {
                                                             vm.grantHdToken()
-                                                            // auto-download HD after reward if still has quota
+                                                            android.widget.Toast.makeText(ctx, "Token HD +1 didapatkan!", android.widget.Toast.LENGTH_SHORT).show()
                                                             vm.download(false, preferHd = true) {}
-                                                        })
-                                                    } else {
-                                                        vm.grantHdToken() // fallback bila test ad belum ready
-                                                        vm.download(false, preferHd = true) {}
-                                                    }
+                                                        },
+                                                        onFail = { _ ->
+                                                            // Gagal memuat/menampilkan video: pesan sudah ditampilkan via Toast
+                                                        }
+                                                    )
                                                 }
                                             }) { Text(ctx.getString(com.mas.tikdown.R.string.watch_ad_for_hd)) }
                                         }
@@ -266,10 +267,25 @@ fun TikDownAppContent(adManager: AdManager) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Mau HD gratis tanpa bayar?", style = MaterialTheme.typography.titleSmall)
                                     Text("Tonton 1 iklan 15-30 detik → dapat 1 token HD/4K.", style = MaterialTheme.typography.bodySmall)
-                                    Button(onClick = {
-                                        if (act != null) adManager.showRewarded(act, onReward = { vm.grantHdToken() }, onFail = { vm.grantHdToken() })
-                                        else vm.grantHdToken()
-                                    }, modifier = Modifier.fillMaxWidth()) { Text("Nonton Iklan → +1 HD token (${state.hdTokens})") }
+                                    Button(
+                                        onClick = {
+                                            if (act != null) {
+                                                adManager.showRewarded(
+                                                    activity = act,
+                                                    onReward = {
+                                                        vm.grantHdToken()
+                                                        android.widget.Toast.makeText(ctx, "Selamat! Token HD +1 berhasil ditambahkan.", android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onFail = { _ ->
+                                                        // Jangan tambahkan token jika iklan tidak selesai ditonton
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Nonton Iklan → +1 HD token (${state.hdTokens})")
+                                    }
                                 }
                             }
                         }
@@ -280,17 +296,24 @@ fun TikDownAppContent(adManager: AdManager) {
     }
 }
 
-// Banner: AdMob -> kalau no-fill/gagal load, ganti House Ads (promo Premium sendiri)
+// Banner: AdMob -> kalau no-fill/gagal load, coba Google Test Banner -> kalau tetap gagal, ganti House Ads
 @Composable
 fun BannerAd(modifier: Modifier = Modifier, onHouseClick: () -> Unit = {}) {
-    val ctx = LocalContext.current
-    var failed by remember { mutableStateOf(false) }
-    if (failed) {
-        // House Ads — iklan sendiri, selalu punya isi walau AdMob kosong
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-             modifier = modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    var showHouse by remember { mutableStateOf(false) }
+    var currentUnitId by remember { mutableStateOf(AdIds.BANNER) }
+    var retriedWithTest by remember { mutableStateOf(false) }
+
+    if (showHouse) {
+        // House Ads — iklan sendiri, selalu punya isi walau AdMob kosong / offline
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(AdsConfig.House.TITLE, style = MaterialTheme.typography.labelLarge)
                     Text(AdsConfig.House.BODY, style = MaterialTheme.typography.labelSmall, maxLines = 2)
@@ -299,15 +322,33 @@ fun BannerAd(modifier: Modifier = Modifier, onHouseClick: () -> Unit = {}) {
             }
         }
     } else {
-        AndroidView(factory = { context ->
-            AdView(context).apply {
-                setAdSize(AdSize.BANNER)
-                adUnitId = AdIds.BANNER
-                adListener = object : com.google.android.gms.ads.AdListener() {
-                    override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) { failed = true }
-                }
-                loadAd(AdRequest.Builder().build())
-            }
-        }, modifier = modifier.fillMaxWidth().wrapContentHeight())
+        key(currentUnitId) {
+            AndroidView(
+                factory = { context ->
+                    AdView(context).apply {
+                        setAdSize(AdSize.BANNER)
+                        adUnitId = currentUnitId
+                        adListener = object : com.google.android.gms.ads.AdListener() {
+                            override fun onAdLoaded() {
+                                android.util.Log.d("TikDownAds", "Banner ad loaded successfully (unit: $currentUnitId)")
+                            }
+
+                            override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) {
+                                android.util.Log.w("TikDownAds", "Banner failed (unit: $currentUnitId, code: ${error.code}, msg: ${error.message})")
+                                if (!retriedWithTest && AdsConfig.FALLBACK_TO_TEST_ADS_ON_NO_FILL && currentUnitId != AdIds.TEST_BANNER) {
+                                    android.util.Log.d("TikDownAds", "Retrying Banner with Test Ad unit...")
+                                    retriedWithTest = true
+                                    currentUnitId = AdIds.TEST_BANNER
+                                } else {
+                                    showHouse = true
+                                }
+                            }
+                        }
+                        loadAd(AdRequest.Builder().build())
+                    }
+                },
+                modifier = modifier.fillMaxWidth().wrapContentHeight()
+            )
+        }
     }
 }
