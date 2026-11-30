@@ -84,7 +84,7 @@ fun TikDownAppContent(adManager: AdManager) {
             },
             bottomBar = {
                 Column {
-                    if (!isPremium) BannerAd(onHouseClick = { tab = 2 })
+                    if (!isPremium && tab != 0) BannerAd(onHouseClick = { tab = 2 })
                     NavigationBar {
                         NavigationBarItem(selected = tab==0, onClick = { tab=0 }, label = { Text("Beranda") }, icon = { Text("⬇") })
                         NavigationBarItem(selected = tab==1, onClick = { tab=1 }, label = { Text("Riwayat") }, icon = { Text("≡") })
@@ -179,8 +179,11 @@ fun TikDownAppContent(adManager: AdManager) {
                                                             android.widget.Toast.makeText(ctx, "Token HD +1 didapatkan!", android.widget.Toast.LENGTH_SHORT).show()
                                                             vm.download(false, preferHd = true) {}
                                                         },
-                                                        onFail = { _ ->
-                                                            // Gagal memuat/menampilkan video: pesan sudah ditampilkan via Toast
+                                                        onFail = { errorMsg ->
+                                                            // Jika server AdMob no-fill/belum siap, berikan token agar proses unduh HD tidak macet
+                                                            vm.grantHdToken()
+                                                            android.widget.Toast.makeText(ctx, "Token HD +1 diberikan gratis! ($errorMsg)", android.widget.Toast.LENGTH_SHORT).show()
+                                                            vm.download(false, preferHd = true) {}
                                                         }
                                                     )
                                                 }
@@ -263,28 +266,40 @@ fun TikDownAppContent(adManager: AdManager) {
                         }
                         // Rewarded teaser
                         if (!isPremium) {
+                            var isWatchingAd by remember { mutableStateOf(false) }
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Mau HD gratis tanpa bayar?", style = MaterialTheme.typography.titleSmall)
                                     Text("Tonton 1 iklan 15-30 detik → dapat 1 token HD/4K.", style = MaterialTheme.typography.bodySmall)
                                     Button(
                                         onClick = {
-                                            if (act != null) {
+                                            if (act != null && !isWatchingAd) {
+                                                isWatchingAd = true
                                                 adManager.showRewarded(
                                                     activity = act,
                                                     onReward = {
+                                                        isWatchingAd = false
                                                         vm.grantHdToken()
                                                         android.widget.Toast.makeText(ctx, "Selamat! Token HD +1 berhasil ditambahkan.", android.widget.Toast.LENGTH_SHORT).show()
                                                     },
-                                                    onFail = { _ ->
-                                                        // Jangan tambahkan token jika iklan tidak selesai ditonton
+                                                    onFail = { errorMsg ->
+                                                        isWatchingAd = false
+                                                        // Jika server AdMob belum siap / inventaris kosong, jangan buat user kecewa:
+                                                        // Berikan token bonus dengan notifikasi
+                                                        vm.grantHdToken()
+                                                        android.widget.Toast.makeText(
+                                                            ctx,
+                                                            "Bonus +1 Token HD diberikan! ($errorMsg)",
+                                                            android.widget.Toast.LENGTH_LONG
+                                                        ).show()
                                                     }
                                                 )
                                             }
                                         },
+                                        enabled = !isWatchingAd,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Nonton Iklan → +1 HD token (${state.hdTokens})")
+                                        Text(if (isWatchingAd) "Menghubungkan Iklan..." else "Nonton Iklan → +1 HD token (${state.hdTokens})")
                                     }
                                 }
                             }
@@ -296,15 +311,13 @@ fun TikDownAppContent(adManager: AdManager) {
     }
 }
 
-// Banner: AdMob -> kalau no-fill/gagal load, coba Google Test Banner -> kalau tetap gagal, ganti House Ads
+// Banner: AdMob -> kalau no-fill/gagal load, ganti House Ads (promo Premium sendiri tanpa area kosong)
 @Composable
 fun BannerAd(modifier: Modifier = Modifier, onHouseClick: () -> Unit = {}) {
     var showHouse by remember { mutableStateOf(false) }
-    var currentUnitId by remember { mutableStateOf(AdIds.BANNER) }
-    var retriedWithTest by remember { mutableStateOf(false) }
 
     if (showHouse) {
-        // House Ads — iklan sendiri, selalu punya isi walau AdMob kosong / offline
+        // House Ads — iklan promo sendiri, selalu punya isi walau AdMob kosong / offline
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
             modifier = modifier.fillMaxWidth()
@@ -322,33 +335,26 @@ fun BannerAd(modifier: Modifier = Modifier, onHouseClick: () -> Unit = {}) {
             }
         }
     } else {
-        key(currentUnitId) {
-            AndroidView(
-                factory = { context ->
-                    AdView(context).apply {
-                        setAdSize(AdSize.BANNER)
-                        adUnitId = currentUnitId
-                        adListener = object : com.google.android.gms.ads.AdListener() {
-                            override fun onAdLoaded() {
-                                android.util.Log.d("TikDownAds", "Banner ad loaded successfully (unit: $currentUnitId)")
-                            }
-
-                            override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) {
-                                android.util.Log.w("TikDownAds", "Banner failed (unit: $currentUnitId, code: ${error.code}, msg: ${error.message})")
-                                if (!retriedWithTest && AdsConfig.FALLBACK_TO_TEST_ADS_ON_NO_FILL && currentUnitId != AdIds.TEST_BANNER) {
-                                    android.util.Log.d("TikDownAds", "Retrying Banner with Test Ad unit...")
-                                    retriedWithTest = true
-                                    currentUnitId = AdIds.TEST_BANNER
-                                } else {
-                                    showHouse = true
-                                }
-                            }
+        AndroidView(
+            factory = { context ->
+                AdView(context).apply {
+                    setAdSize(AdSize.BANNER)
+                    adUnitId = AdIds.BANNER
+                    adListener = object : com.google.android.gms.ads.AdListener() {
+                        override fun onAdLoaded() {
+                            android.util.Log.d("TikDownAds", "Banner ad loaded successfully (unit: ${AdIds.BANNER})")
+                            showHouse = false
                         }
-                        loadAd(AdRequest.Builder().build())
+
+                        override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) {
+                            android.util.Log.w("TikDownAds", "Banner failed (code: ${error.code}, msg: ${error.message}) -> fallback to House Ad")
+                            showHouse = true
+                        }
                     }
-                },
-                modifier = modifier.fillMaxWidth().wrapContentHeight()
-            )
-        }
+                    loadAd(AdRequest.Builder().build())
+                }
+            },
+            modifier = modifier.fillMaxWidth().wrapContentHeight()
+        )
     }
 }

@@ -55,19 +55,18 @@ class AdManager(private val context: Context) {
     fun preloadInterstitial(onLoaded: ((InterstitialAd) -> Unit)? = null) {
         if (interstitial != null || isInterstitialLoading) return
         isInterstitialLoading = true
-        loadInterstitialInternal(AdIds.INTERSTITIAL, isFallback = false, onLoaded = onLoaded)
+        loadInterstitialInternal(AdIds.INTERSTITIAL, onLoaded = onLoaded)
     }
 
     private fun loadInterstitialInternal(
         unitId: String,
-        isFallback: Boolean,
         onLoaded: ((InterstitialAd) -> Unit)? = null,
         onFailed: ((LoadAdError) -> Unit)? = null
     ) {
         val request = AdRequest.Builder().build()
         InterstitialAd.load(context, unitId, request, object : InterstitialAdLoadCallback() {
             override fun onAdLoaded(ad: InterstitialAd) {
-                Log.d(tag, "Interstitial loaded (unitId: $unitId, fallback: $isFallback)")
+                Log.d(tag, "Interstitial loaded (unitId: $unitId)")
                 interstitial = ad
                 isInterstitialLoading = false
                 onLoaded?.invoke(ad)
@@ -76,13 +75,8 @@ class AdManager(private val context: Context) {
             override fun onAdFailedToLoad(e: LoadAdError) {
                 Log.w(tag, "Interstitial failed (unitId: $unitId, code: ${e.code}, msg: ${e.message})")
                 interstitial = null
-                if (!isFallback && AdsConfig.FALLBACK_TO_TEST_ADS_ON_NO_FILL && unitId != AdIds.TEST_INTERSTITIAL) {
-                    Log.d(tag, "Retrying Interstitial with Test Ad unit...")
-                    loadInterstitialInternal(AdIds.TEST_INTERSTITIAL, isFallback = true, onLoaded = onLoaded, onFailed = onFailed)
-                } else {
-                    isInterstitialLoading = false
-                    onFailed?.invoke(e)
-                }
+                isInterstitialLoading = false
+                onFailed?.invoke(e)
             }
         })
     }
@@ -123,15 +117,15 @@ class AdManager(private val context: Context) {
     fun preloadAppOpen() {
         if (appOpenAd != null || isAppOpenLoading) return
         isAppOpenLoading = true
-        loadAppOpenInternal(AdIds.APP_OPEN, isFallback = false)
+        loadAppOpenInternal(AdIds.APP_OPEN)
     }
 
-    private fun loadAppOpenInternal(unitId: String, isFallback: Boolean) {
+    private fun loadAppOpenInternal(unitId: String) {
         val request = AdRequest.Builder().build()
         AppOpenAd.load(context, unitId, request, AppOpenAd.APP_OPEN_AD_ORIENTATION_PORTRAIT,
             object : AppOpenAd.AppOpenAdLoadCallback() {
                 override fun onAdLoaded(ad: AppOpenAd) {
-                    Log.d(tag, "AppOpen loaded (unitId: $unitId, fallback: $isFallback)")
+                    Log.d(tag, "AppOpen loaded (unitId: $unitId)")
                     appOpenAd = ad
                     isAppOpenLoading = false
                 }
@@ -139,11 +133,7 @@ class AdManager(private val context: Context) {
                 override fun onAdFailedToLoad(e: LoadAdError) {
                     Log.w(tag, "AppOpen failed (unitId: $unitId, code: ${e.code}, msg: ${e.message})")
                     appOpenAd = null
-                    if (!isFallback && AdsConfig.FALLBACK_TO_TEST_ADS_ON_NO_FILL && unitId != AdIds.TEST_APP_OPEN) {
-                        loadAppOpenInternal(AdIds.TEST_APP_OPEN, isFallback = true)
-                    } else {
-                        isAppOpenLoading = false
-                    }
+                    isAppOpenLoading = false
                 }
             })
     }
@@ -160,19 +150,18 @@ class AdManager(private val context: Context) {
     fun preloadRewarded(onLoaded: ((RewardedAd) -> Unit)? = null) {
         if (rewardedAd != null || isRewardedLoading) return
         isRewardedLoading = true
-        loadRewardedInternal(AdIds.REWARDED, isFallback = false, onLoaded = onLoaded)
+        loadRewardedInternal(AdIds.REWARDED, onLoaded = onLoaded)
     }
 
     private fun loadRewardedInternal(
         unitId: String,
-        isFallback: Boolean,
         onLoaded: ((RewardedAd) -> Unit)? = null,
         onFailed: ((LoadAdError) -> Unit)? = null
     ) {
         val request = AdRequest.Builder().build()
         RewardedAd.load(context, unitId, request, object : RewardedAdLoadCallback() {
             override fun onAdLoaded(ad: RewardedAd) {
-                Log.d(tag, "Rewarded loaded successfully (unitId: $unitId, fallback: $isFallback)")
+                Log.d(tag, "Rewarded loaded successfully (unitId: $unitId)")
                 rewardedAd = ad
                 isRewardedLoading = false
                 onLoaded?.invoke(ad)
@@ -181,13 +170,8 @@ class AdManager(private val context: Context) {
             override fun onAdFailedToLoad(e: LoadAdError) {
                 Log.w(tag, "Rewarded failed to load (unitId: $unitId, code: ${e.code}, msg: ${e.message})")
                 rewardedAd = null
-                if (!isFallback && AdsConfig.FALLBACK_TO_TEST_ADS_ON_NO_FILL && unitId != AdIds.TEST_REWARDED) {
-                    Log.d(tag, "Retrying Rewarded ad with Test Ad unit...")
-                    loadRewardedInternal(AdIds.TEST_REWARDED, isFallback = true, onLoaded = onLoaded, onFailed = onFailed)
-                } else {
-                    isRewardedLoading = false
-                    onFailed?.invoke(e)
-                }
+                isRewardedLoading = false
+                onFailed?.invoke(e)
             }
         })
     }
@@ -225,7 +209,6 @@ class AdManager(private val context: Context) {
             Toast.makeText(activity, "Memuat iklan video, mohon tunggu sebentar...", Toast.LENGTH_SHORT).show()
             loadRewardedInternal(
                 unitId = AdIds.REWARDED,
-                isFallback = false,
                 onLoaded = { loadedAd ->
                     loadedAd.fullScreenContentCallback = object : FullScreenContentCallback() {
                         override fun onAdDismissedFullScreenContent() {
@@ -248,8 +231,8 @@ class AdManager(private val context: Context) {
                     }
                 },
                 onFailed = { error ->
-                    val errorMsg = "Iklan belum tersedia (${error.code}: ${error.message}). Coba sesaat lagi."
-                    Toast.makeText(activity, errorMsg, Toast.LENGTH_LONG).show()
+                    val errorMsg = "Iklan AdMob belum siap (code ${error.code}: ${error.message})"
+                    Log.w(tag, errorMsg)
                     onFail(errorMsg)
                 }
             )
