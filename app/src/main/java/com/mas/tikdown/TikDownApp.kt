@@ -14,25 +14,28 @@ class TikDownApp : Application() {
         super.onCreate()
         CrashHandler.install(this) // tulis stack trace crash ke files/crash.log
         try {
-            val testDeviceIds = mutableListOf(AdRequest.DEVICE_ID_EMULATOR)
-            // Otomatis daftarkan hash ANDROID_ID perangkat tester agar AdMob menyajikan Test Ads
-            // untuk unit produksi tanpa terkena risiko blokir akun invalid click ataupun no-fill.
-            val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
-            if (!androidId.isNullOrBlank()) {
-                try {
-                    val md = MessageDigest.getInstance("MD5")
-                    val hash = md.digest(androidId.toByteArray(Charsets.UTF_8)).joinToString("") { "%02X".format(it) }
-                    testDeviceIds.add(hash)
-                    Log.i("TikDownAds", "AdMob Test Device registered: $hash")
-                } catch (e: Exception) {
-                    Log.w("TikDownAds", "Failed to compute test device hash", e)
+            val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (isDebuggable) {
+                val testDeviceIds = mutableListOf(AdRequest.DEVICE_ID_EMULATOR)
+                val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                if (!androidId.isNullOrBlank()) {
+                    try {
+                        val md = MessageDigest.getInstance("MD5")
+                        val hash = md.digest(androidId.toByteArray(Charsets.UTF_8)).joinToString("") { "%02X".format(it) }
+                        testDeviceIds.add(hash)
+                        Log.i("TikDownAds", "AdMob Test Device registered (debug): $hash")
+                    } catch (e: Exception) {
+                        Log.w("TikDownAds", "Failed to compute test device hash", e)
+                    }
                 }
+                val config = RequestConfiguration.Builder()
+                    .setTestDeviceIds(testDeviceIds)
+                    .build()
+                MobileAds.setRequestConfiguration(config)
+            } else {
+                // Release build (Play Store): gunakan iklan produksi asli tanpa paksa test device
+                MobileAds.setRequestConfiguration(RequestConfiguration.Builder().build())
             }
-
-            val config = RequestConfiguration.Builder()
-                .setTestDeviceIds(testDeviceIds)
-                .build()
-            MobileAds.setRequestConfiguration(config)
             MobileAds.initialize(this) { initStatus ->
                 Log.d("TikDownAds", "MobileAds initialized: ${initStatus.adapterStatusMap}")
             }
