@@ -84,7 +84,7 @@ fun TikDownAppContent(adManager: AdManager) {
             },
             bottomBar = {
                 Column {
-                    if (!isPremium && tab != 0) BannerAd(onHouseClick = { tab = 2 })
+                    if (!isPremium) BannerAd(onHouseClick = { tab = 2 })
                     NavigationBar {
                         NavigationBarItem(selected = tab==0, onClick = { tab=0 }, label = { Text("Beranda") }, icon = { Text("⬇") })
                         NavigationBarItem(selected = tab==1, onClick = { tab=1 }, label = { Text("Riwayat") }, icon = { Text("≡") })
@@ -180,10 +180,11 @@ fun TikDownAppContent(adManager: AdManager) {
                                                             vm.download(false, preferHd = true) {}
                                                         },
                                                         onFail = { errorMsg ->
-                                                            // Jika server AdMob no-fill/belum siap, berikan token agar proses unduh HD tidak macet
-                                                            vm.grantHdToken()
-                                                            android.widget.Toast.makeText(ctx, "Token HD +1 diberikan gratis! ($errorMsg)", android.widget.Toast.LENGTH_SHORT).show()
-                                                            vm.download(false, preferHd = true) {}
+                                                            android.widget.Toast.makeText(
+                                                                ctx,
+                                                                "Iklan belum tersedia ($errorMsg). Coba lagi nanti.",
+                                                                android.widget.Toast.LENGTH_LONG
+                                                            ).show()
                                                         }
                                                     )
                                                 }
@@ -229,7 +230,6 @@ fun TikDownAppContent(adManager: AdManager) {
                             }
                             if (history.isEmpty()) { item { Text("Belum ada unduhan", style = MaterialTheme.typography.bodySmall) } }
                         }
-                        if (!isPremium) BannerAd(onHouseClick = { tab = 2 })
                     }
                     2 -> {
                         // Premium screen
@@ -284,12 +284,9 @@ fun TikDownAppContent(adManager: AdManager) {
                                                     },
                                                     onFail = { errorMsg ->
                                                         isWatchingAd = false
-                                                        // Jika server AdMob belum siap / inventaris kosong, jangan buat user kecewa:
-                                                        // Berikan token bonus dengan notifikasi
-                                                        vm.grantHdToken()
                                                         android.widget.Toast.makeText(
                                                             ctx,
-                                                            "Bonus +1 Token HD diberikan! ($errorMsg)",
+                                                            "Iklan belum tersedia ($errorMsg). Coba lagi nanti.",
                                                             android.widget.Toast.LENGTH_LONG
                                                         ).show()
                                                     }
