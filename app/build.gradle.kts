@@ -21,8 +21,8 @@ android {
         applicationId = "com.naufalirfan.tikdown"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.0.12"
+        versionCode = 14
+        versionName = "1.0.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3711769019430264~4299902617"
     }
@@ -84,8 +84,9 @@ dependencies {
     implementation("com.google.android.ump:user-messaging-platform:3.0.0")
     // Play Billing (Premium: lifetime 60k + sub 5k/bln)
     implementation("com.android.billingclient:billing:8.0.0")
-    // Core
+    // Core (force androidx.fragment >= 1.8.5 to resolve Play Console deprecated SDK warning)
     implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     // Startup smoke test (Robolectric) â verifikasi sebelum build
