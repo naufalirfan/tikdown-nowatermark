@@ -150,8 +150,13 @@ fun TikDownAppContent(adManager: AdManager) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         Button(
                                             onClick = {
-                                                if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = false) {} }
-                                                else vm.download(false, preferHd = false) {}
+                                                // SD 576p: 2x pertama per hari langsung tanpa ads, ke-3 dst. tampilkan interstitial setelah download
+                                                val freeNoAd = vm.consumeSdNoAdQuota()
+                                                vm.download(false, preferHd = false) { res ->
+                                                    if (!freeNoAd && res.isSuccess && act != null && !isPremium) {
+                                                        adManager.showInterstitialIfAllowed(act) {}
+                                                    }
+                                                }
                                             },
                                             enabled = !state.loading
                                         ) { Text("SD 576p") }
@@ -161,8 +166,11 @@ fun TikDownAppContent(adManager: AdManager) {
                                         Button(
                                             onClick = {
                                                 if (isPremium || vm.canUseHd()) {
-                                                    if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(false, preferHd = true) {} }
-                                                    else vm.download(false, preferHd = true) {}
+                                                    vm.download(false, preferHd = true) { res ->
+                                                        if (res.isSuccess && act != null && !isPremium) {
+                                                            adManager.showInterstitialIfAllowed(act) {}
+                                                        }
+                                                    }
                                                 }
                                             },
                                             enabled = hdEnabled && !state.loading
@@ -196,8 +204,11 @@ fun TikDownAppContent(adManager: AdManager) {
                                     }
 
                                     OutlinedButton(onClick = {
-                                        if (act != null && !isPremium) adManager.showInterstitialIfAllowed(act) { vm.download(true, preferHd = false) {} }
-                                        else vm.download(true, preferHd = false) {}
+                                        vm.download(true, preferHd = false) { res ->
+                                            if (res.isSuccess && act != null && !isPremium) {
+                                                adManager.showInterstitialIfAllowed(act) {}
+                                            }
+                                        }
                                     }) { Text(ctx.getString(com.mas.tikdown.R.string.download_mp3)) }
                                 }
                             }

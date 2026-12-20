@@ -24,7 +24,8 @@ export default async function handler(req, res) {
         'User-Agent': 'TikDown/1.0',
         'Referer': 'https://www.tikwm.com/'
       },
-      body
+      body,
+      signal: AbortSignal.timeout(10000)
     });
     const j = await r.json();
     if (j && j.code === 0 && j.data) {

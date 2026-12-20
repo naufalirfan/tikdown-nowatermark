@@ -42,6 +42,7 @@ class MainViewModel : ViewModel() {
     }
     fun grantHdToken() { quota?.grantHdToken(); refreshEntitlement() }
     fun canUseHd(): Boolean = _state.value.isPremium || (quota?.hasHdToken() == true)
+    fun consumeSdNoAdQuota(): Boolean = _state.value.isPremium || (quota?.consumeSdNoAdQuota() == true)
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     val history = MutableStateFlow<List<com.mas.tikdown.data.db.DownloadEntity>>(emptyList())
